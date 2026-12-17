@@ -1,119 +1,126 @@
 <?php
-session_start();
-require_once dirname(__DIR__, 2) . '/config/koneksi.php';
+require '../../config/koneksi.php';
+require '../../config/auth_check.php';
+cek_akses(['admin', 'kaprodi', 'administrasi', 'mahasiswa']);
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: ../../index.php?login=1");
+$role    = $_SESSION['role'];
+$user_id = $_SESSION['user_id'];
+
+// CREATE: Mahasiswa mengajukan cuti
+if (isset($_POST['ajukan_cuti']) && $role == 'mahasiswa') {
+    $semester = mysqli_real_escape_string($conn, $_POST['semester']);
+    $alasan   = mysqli_real_escape_string($conn, $_POST['alasan']);
+
+    mysqli_query($conn, "INSERT INTO pengajuan_cuti (mahasiswa_id, semester, alasan) VALUES ($user_id, '$semester', '$alasan')");
+    header("Location: cuti.php");
     exit;
 }
 
-$uid  = (int) $_SESSION['user_id'];
-$nim  = $_SESSION['username'] ?? '';
-$nama = $_SESSION['nama_lengkap'] ?? 'Mahasiswa';
-$pesan = '';
+// UPDATE: Persetujuan cuti & sinkronisasi status_akademik mahasiswa
+if (isset($_GET['aksi']) && in_array($role, ['admin', 'kaprodi', 'administrasi'])) {
+    $id     = (int)$_GET['id'];
+    $status = ($_GET['aksi'] == 'setujui') ? 'Disetujui' : 'Ditolak';
+    mysqli_query($conn, "UPDATE pengajuan_cuti SET status='$status' WHERE id=$id");
 
-$conn->query("CREATE TABLE IF NOT EXISTS cuti (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    nim VARCHAR(20) NOT NULL,
-    nama_lengkap VARCHAR(150) NOT NULL,
-    semester_cuti VARCHAR(30) NOT NULL,
-    alasan_cuti TEXT NOT NULL,
-    status_cuti VARCHAR(30) DEFAULT 'Menunggu Persetujuan',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-)");
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $semester_cuti = trim($_POST['semester_cuti'] ?? '');
-    $alasan_cuti   = trim($_POST['alasan_cuti'] ?? '');
-    if ($semester_cuti !== '' && $alasan_cuti !== '') {
-        $stmt = $conn->prepare("INSERT INTO cuti (user_id, nim, nama_lengkap, semester_cuti, alasan_cuti) VALUES (?, ?, ?, ?, ?)");
-        if ($stmt) {
-            $stmt->bind_param("issss", $uid, $nim, $nama, $semester_cuti, $alasan_cuti);
-            if ($stmt->execute()) {
-                $pesan = "Pengajuan cuti akademik berhasil dikirim.";
-            }
-            $stmt->close();
-        }
+    // Sinkronkan status akademik di tabel users
+    $q_mhs = mysqli_fetch_assoc(mysqli_query($conn, "SELECT mahasiswa_id FROM pengajuan_cuti WHERE id=$id"));
+    if ($q_mhs) {
+        $mhs_id    = (int)$q_mhs['mahasiswa_id'];
+        $stat_akad = ($status == 'Disetujui') ? 'Cuti' : 'Aktif';
+        mysqli_query($conn, "UPDATE users SET status_akademik='$stat_akad' WHERE id=$mhs_id");
     }
+
+    header("Location: cuti.php");
+    exit;
 }
 
-$riwayat = [];
-$q = $conn->query("SELECT * FROM cuti WHERE user_id = $uid ORDER BY id DESC");
-if ($q) {
-    while ($r = $q->fetch_assoc()) $riwayat[] = $r;
+// DELETE: Hanya Admin
+if (isset($_GET['hapus']) && $role == 'admin') {
+    $id = (int)$_GET['hapus'];
+    mysqli_query($conn, "DELETE FROM pengajuan_cuti WHERE id=$id");
+    header("Location: cuti.php");
+    exit;
 }
+
+$where = ($role == 'mahasiswa') ? "WHERE c.mahasiswa_id = $user_id" : "";
+$cuti_list = mysqli_query($conn, "SELECT c.*, u.nama_lengkap AS mhs, u.username AS nim 
+                                  FROM pengajuan_cuti c 
+                                  JOIN users u ON c.mahasiswa_id = u.id 
+                                  $where ORDER BY c.id DESC");
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pengajuan Cuti — SIAKAD STMIK PESAT NABIRE</title>
-    <style>
-        body { font-family: Arial, sans-serif; margin: 0; background: #eef2f7; color: #111; }
-        .topbar { background: #1f2937; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; border-bottom: 3px solid #1d4ed8; }
-        .topbar a { color: #e2e8f0; text-decoration: none; font-size: 13px; font-weight: bold; }
-        .bungkus { max-width: 1000px; margin: 22px auto; padding: 0 16px; }
-        .kotak { background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 20px; margin-bottom: 18px; }
-        h1 { margin: 0 0 12px; font-size: 20px; color: #1e3a8a; }
-        .form-row { margin-bottom: 12px; }
-        label { display: block; font-size: 13px; font-weight: bold; margin-bottom: 4px; }
-        input, textarea { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; box-sizing: border-box; }
-        button { background: #1d4ed8; color: #fff; border: none; padding: 9px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; }
-        .notif { background: #eff6ff; color: #1e3a8a; border: 1px solid #93c5fd; padding: 10px; border-radius: 4px; margin-bottom: 12px; font-size: 13px; }
-        table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
-        th { background: #eff6ff; color: #1e3a8a; }
-    </style>
+    <title>Pengajuan Cuti Akademik - SIAKAD</title>
+    <link rel="stylesheet" href="../../assets/style.css">
 </head>
 <body>
-<div class="topbar">
-    <a href="../../dashboard.php">&larr; Dashboard</a>
-    <span>Cuti Akademik Mahasiswa</span>
-</div>
-<div class="bungkus">
-    <div class="kotak">
-        <h1>Pengajuan Cuti Akademik</h1>
-        <?php if ($pesan !== ''): ?><div class="notif"><?= htmlspecialchars($pesan) ?></div><?php endif; ?>
-        <form method="POST">
-            <div class="form-row">
-                <label for="semester_cuti">Semester Cuti</label>
-                <input type="text" id="semester_cuti" name="semester_cuti" value="Ganjil 2026/2027" required>
-            </div>
-            <div class="form-row">
-                <label for="alasan_cuti">Alasan Pengajuan Cuti</label>
-                <textarea id="alasan_cuti" name="alasan_cuti" rows="3" required></textarea>
-            </div>
-            <button type="submit">Ajukan Cuti</button>
-        </form>
+    <div class="navbar">
+        <div class="brand">SIAKAD KAMPUS <span class="role-tag"><?= strtoupper($role) ?></span></div>
+        <div><a href="../../dashboard.php" class="btn btn-primary btn-sm">&larr; Dashboard</a></div>
     </div>
 
-    <div class="kotak">
-        <h2 style="margin:0 0 12px; font-size:16px;">Riwayat Pengajuan Cuti</h2>
-        <table>
-            <thead>
-                <tr>
-                    <th>Semester</th>
-                    <th>Alasan</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php if (empty($riwayat)): ?>
-                    <tr><td colspan="3">Belum ada pengajuan cuti.</td></tr>
-                <?php else: ?>
-                    <?php foreach ($riwayat as $r): ?>
-                        <tr>
-                            <td><?= htmlspecialchars($r['semester_cuti']) ?></td>
-                            <td><?= htmlspecialchars($r['alasan_cuti']) ?></td>
-                            <td><strong><?= htmlspecialchars($r['status_cuti']) ?></strong></td>
-                        </tr>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-            </tbody>
-        </table>
+    <div class="container">
+        <h3 class="section-title">Pengajuan Cuti Akademik</h3>
+
+        <?php if ($role == 'mahasiswa'): ?>
+        <div class="form-card">
+            <h4 style="margin-bottom:10px;">Formulir Permohonan Cuti Kuliah</h4>
+            <form method="POST">
+                <div class="form-group">
+                    <label>Semester Cuti</label>
+                    <input type="text" name="semester" placeholder="Contoh: Genap 2026/2027" required>
+                </div>
+                <div class="form-group">
+                    <label>Alasan Pengajuan Cuti</label>
+                    <textarea name="alasan" rows="3" placeholder="Tuliskan alasan pengajuan cuti akademik..." required></textarea>
+                </div>
+                <button type="submit" name="ajukan_cuti" class="btn btn-primary">Kirim Pengajuan Cuti</button>
+            </form>
+        </div>
+        <?php endif; ?>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Tanggal Ajuan</th>
+                        <th>Mahasiswa</th>
+                        <th>Semester</th>
+                        <th>Alasan Cuti</th>
+                        <th>Status</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php while ($c = mysqli_fetch_assoc($cuti_list)): ?>
+                    <tr>
+                        <td><?= date('d-m-Y', strtotime($c['tanggal_pengajuan'])) ?></td>
+                        <td><b><?= htmlspecialchars($c['mhs']) ?></b><br><small><?= $c['nim'] ?></small></td>
+                        <td><?= htmlspecialchars($c['semester']) ?></td>
+                        <td><?= nl2br(htmlspecialchars($c['alasan'])) ?></td>
+                        <td>
+                            <span class="badge <?= $c['status']=='Disetujui'?'badge-success':($c['status']=='Ditolak'?'badge-danger':'badge-warning') ?>">
+                                <?= $c['status'] ?>
+                            </span>
+                        </td>
+                        <td>
+                            <?php if (in_array($role, ['admin', 'kaprodi', 'administrasi'])): ?>
+                                <a href="?aksi=setujui&id=<?= $c['id'] ?>" class="btn btn-success btn-sm">Setujui</a>
+                                <a href="?aksi=tolak&id=<?= $c['id'] ?>" class="btn btn-warning btn-sm">Tolak</a>
+                                <?php if ($role == 'admin'): ?>
+                                    <a href="?hapus=<?= $c['id'] ?>" class="btn btn-danger btn-sm" onclick="return confirm('Hapus riwayat cuti ini?')">Hapus</a>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                <i style="color:#64748b; font-size:13px;"><?= $c['status'] == 'Pending' ? 'Menunggu Persetujuan' : 'Selesai' ?></i>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endwhile; ?>
+                </tbody>
+            </table>
+        </div>
     </div>
-</div>
 </body>
 </html>
