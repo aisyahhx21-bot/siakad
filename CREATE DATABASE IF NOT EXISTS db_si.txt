@@ -1,0 +1,149 @@
+CREATE DATABASE IF NOT EXISTS db_siakad
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE db_siakad;
+
+-- 1. Tabel login & data utama pengguna
+CREATE TABLE IF NOT EXISTS users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(30) NOT NULL UNIQUE,
+  password VARCHAR(255) NOT NULL,
+  nama_lengkap VARCHAR(150) NOT NULL,
+  role ENUM('mahasiswa', 'dosen', 'kaprodi', 'admin', 'administrasi', 'bendahara', 'baak', 'staf') NOT NULL DEFAULT 'mahasiswa',
+  prodi VARCHAR(100) NOT NULL DEFAULT 'Informatika',
+  angkatan VARCHAR(10) NULL,
+  tahun_masuk INT NULL,
+  email VARCHAR(150) NULL,
+  no_hp VARCHAR(30) NULL,
+  foto VARCHAR(255) NULL,
+  status_akademik VARCHAR(30) NOT NULL DEFAULT 'Aktif',
+  status_bayar VARCHAR(30) NOT NULL DEFAULT 'Belum Lunas',
+  dosen_pendamping VARCHAR(150) NOT NULL DEFAULT 'GUNAWAN PRAYITNO, M.KOM',
+  periode_sks VARCHAR(100) NULL,
+  periode_revisi_sks VARCHAR(100) NULL,
+  sks_ditempuh INT NOT NULL DEFAULT 0,
+  ipk DECIMAL(3,2) NOT NULL DEFAULT 0.00,
+  jalur_masuk VARCHAR(50) NOT NULL DEFAULT 'Reguler',
+  status_beasiswa VARCHAR(30) NOT NULL DEFAULT 'Nonaktif',
+  beasiswa_persen INT NOT NULL DEFAULT 0,
+  potongan_spp INT NOT NULL DEFAULT 0,
+  max_sks INT NOT NULL DEFAULT 24,
+  jatah_sks INT NOT NULL DEFAULT 24,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 2. Tabel profil mahasiswa (dipakai register.php & setup_akun.php)
+CREATE TABLE IF NOT EXISTS mahasiswa (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  nim CHAR(7) NOT NULL UNIQUE,
+  nama_lengkap VARCHAR(150) NOT NULL,
+  tahun_masuk INT NOT NULL,
+  angkatan CHAR(2) NOT NULL,
+  nomor_urut CHAR(3) NOT NULL,
+  jalur_masuk VARCHAR(50) NOT NULL DEFAULT 'Reguler',
+  potongan_spp INT NOT NULL DEFAULT 0,
+  status_beasiswa VARCHAR(30) NOT NULL DEFAULT 'Nonaktif',
+  jatah_sks INT NOT NULL DEFAULT 24,
+  status_akademik VARCHAR(30) NOT NULL DEFAULT 'Aktif',
+  CONSTRAINT fk_mhs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 3. Tabel profil dosen / kaprodi (dipakai setup_akun.php & dosen_pa.php)
+CREATE TABLE IF NOT EXISTS dosen (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  nidn VARCHAR(20) NOT NULL UNIQUE,
+  nama_lengkap VARCHAR(150) NOT NULL,
+  jabatan VARCHAR(80) NOT NULL DEFAULT 'Dosen Tetap',
+  prodi VARCHAR(100) NOT NULL DEFAULT 'Informatika',
+  status_aktif VARCHAR(30) NOT NULL DEFAULT 'Aktif',
+  CONSTRAINT fk_dsn_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 4. Tabel profil staf / admin / bendahara (dipakai setup_akun.php)
+CREATE TABLE IF NOT EXISTS staf (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  nip VARCHAR(20) NOT NULL UNIQUE,
+  nama_lengkap VARCHAR(150) NOT NULL,
+  unit_kerja VARCHAR(100) NOT NULL,
+  jabatan VARCHAR(100) NOT NULL,
+  CONSTRAINT fk_stf_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 5. Tabel mata kuliah (dipakai dashboard.php, krs.php, jadwal.php, presensi.php, nilai.php)
+CREATE TABLE IF NOT EXISTS matakuliah (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  kode_mk VARCHAR(20) NOT NULL UNIQUE,
+  nama_mk VARCHAR(150) NOT NULL,
+  sks INT NOT NULL DEFAULT 2,
+  semester INT NOT NULL DEFAULT 1,
+  hari VARCHAR(20) NULL,
+  jam VARCHAR(40) NULL,
+  ruang VARCHAR(50) NULL,
+  dosen VARCHAR(150) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 6. Tabel KRS (dipakai krs.php)
+CREATE TABLE IF NOT EXISTS krs (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mahasiswa_id INT UNSIGNED NOT NULL,
+  matakuliah_id INT UNSIGNED NOT NULL,
+  nim VARCHAR(20) NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'Diajukan',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_krs_mhs FOREIGN KEY (mahasiswa_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_krs_mk FOREIGN KEY (matakuliah_id) REFERENCES matakuliah(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 7. Tabel jadwal kuliah (dipakai jadwal.php)
+CREATE TABLE IF NOT EXISTS jadwal (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  matakuliah_id INT UNSIGNED NOT NULL,
+  hari VARCHAR(20) NOT NULL,
+  jam_mulai VARCHAR(20) NOT NULL,
+  jam_selesai VARCHAR(20) NOT NULL,
+  ruang VARCHAR(50) NOT NULL,
+  dosen VARCHAR(150) NOT NULL,
+  CONSTRAINT fk_jdw_mk FOREIGN KEY (matakuliah_id) REFERENCES matakuliah(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 8. Tabel presensi kuliah (dipakai presensi.php)
+CREATE TABLE IF NOT EXISTS presensi (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mahasiswa_id INT UNSIGNED NOT NULL,
+  matakuliah_id INT UNSIGNED NOT NULL,
+  nim VARCHAR(20) NULL,
+  pertemuan INT NOT NULL DEFAULT 1,
+  tanggal DATE NOT NULL,
+  status ENUM('Hadir', 'Izin', 'Sakit', 'Alpa') NOT NULL DEFAULT 'Hadir',
+  keterangan VARCHAR(255) NULL,
+  CONSTRAINT fk_prs_mhs FOREIGN KEY (mahasiswa_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_prs_mk FOREIGN KEY (matakuliah_id) REFERENCES matakuliah(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 9. Tabel nilai / KHS (dipakai dashboard.php & nilai.php)
+CREATE TABLE IF NOT EXISTS nilai (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mahasiswa_id INT UNSIGNED NOT NULL,
+  matakuliah_id INT UNSIGNED NOT NULL,
+  nim VARCHAR(20) NULL,
+  nilai_angka DECIMAL(5,2) NULL,
+  grade VARCHAR(5) NULL,
+  CONSTRAINT fk_nil_mhs FOREIGN KEY (mahasiswa_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_nil_mk FOREIGN KEY (matakuliah_id) REFERENCES matakuliah(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 10. Tabel pembayaran (dipakai dashboard.php & keuangan.php)
+CREATE TABLE IF NOT EXISTS pembayaran (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  nim VARCHAR(20) NULL,
+  semester_aktif VARCHAR(30) NOT NULL DEFAULT 'Ganjil 2026/2027',
+  nominal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  status_bayar VARCHAR(30) NOT NULL DEFAULT 'Belum Lunas',
+  tanggal_bayar DATE NULL,
+  CONSTRAINT fk_byr_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
